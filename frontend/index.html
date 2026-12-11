@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Property Management &amp; Billing System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app/styles.css?v=20261210stripe" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <img src="/app/logo.jpg" alt="Chennai Food Town" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Chennai Food Town</h1>
+            <span id="db-status-pill" class="db-dot status-neutral" title="Checking MongoDB connection..."></span>
+          </div>
+          <p class="brand-subtitle">Billing &amp; Property Ledger</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <nav class="nav-tabs" aria-label="Primary Navigation">
+          <button type="button" class="nav-tab active" data-tab="overview">Overview</button>
+          <button type="button" class="nav-tab" data-tab="shops">Shops Master <span class="nav-inline-count">(<span id="sidebar-shops-count">0</span>)</span></button>
+          <button type="button" class="nav-tab" data-tab="eb">EB &amp; Sub-Meters</button>
+          <button type="button" class="nav-tab" data-tab="billing">Monthly Billing</button>
+        </nav>
+
+        <div class="topbar-divider" aria-hidden="true"></div>
+
+        <div class="month-nav-pill">
+          <button type="button" id="btn-prev-month" class="btn-month-step" title="Previous Month">&lsaquo;</button>
+          <input type="month" id="global-billing-month" aria-label="Check EB and Rent for Month" />
+          <button type="button" id="btn-next-month" class="btn-month-step" title="Next Month">&rsaquo;</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- TAB 1: UPLOAD & OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="kpi-strip">
+        <article class="kpi-cell">
+          <span class="kpi-label">Total Shops</span>
+          <strong class="kpi-value" id="kpi-total-shops">0</strong>
+          <span class="kpi-sub">Registered master records</span>
+        </article>
+        <article class="kpi-cell">
+          <span class="kpi-label">Active / Vacated</span>
+          <strong class="kpi-value" id="kpi-status-split">0 / 0</strong>
+          <span class="kpi-sub">11-month agreement tracking</span>
+        </article>
+        <article class="kpi-cell">
+          <span class="kpi-label">Monthly Billed</span>
+          <strong class="kpi-value" id="kpi-monthly-billed">₹0.00</strong>
+          <span class="kpi-sub" id="kpi-month-label">For -</span>
+        </article>
+        <article class="kpi-cell">
+          <span class="kpi-label">Pending Balance</span>
+          <strong class="kpi-value kpi-value-danger" id="kpi-total-balance">₹0.00</strong>
+          <span class="kpi-sub">Outstanding across bills</span>
+        </article>
+        <article class="kpi-cell">
+          <span class="kpi-label">Uploaded Files</span>
+          <strong class="kpi-value" id="kpi-total-uploads">0</strong>
+          <span class="kpi-sub">Persisted in MongoDB</span>
+        </article>
+      </div>
+
+      <div id="overview-alerts-banner" class="alert-banner hidden">
+        <div class="alert-banner-header">
+          <div>
+            <strong>Missing Maintenance Alerts</strong>
+            <p id="overview-alerts-subtitle">Some monthly bills are missing maintenance amounts.</p>
+          </div>
+          <button type="button" id="btn-open-maintenance-modal" class="btn btn-danger btn-sm">
+            Enter Missing Maintenance
+          </button>
+        </div>
+        <ul id="overview-alerts-list" class="banner-list"></ul>
+      </div>
+
+      <div id="overview-warnings-banner" class="warning-banner hidden">
+        <strong>Cross-Sheet Shop Matching Warnings</strong>
+        <ul id="overview-warnings-list" class="banner-list"></ul>
+      </div>
+
+      <div class="upload-split-grid">
+        <!-- PART 1: FULL WORKBOOK UPLOAD -->
+        <div class="card import-panel">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <div>
+              <h2>Import Master Workbook (.xlsx)</h2>
+              <p class="muted">Primary workbook containing <strong>Profile</strong>, <strong>EB</strong>, and <strong>Calculation</strong> sheets.</p>
+            </div>
+          </div>
+
+          <form id="excel-upload-form" class="upload-form">
+            <div id="drop-zone" class="drop-zone">
+              <input type="file" id="excel-file-input" accept=".xlsx" hidden />
+              <div class="drop-zone-content">
+                <div class="drop-icon">XLSX</div>
+                <p class="drop-title">Drag &amp; drop your full <code>.xlsx</code> workbook here, or <button type="button" id="btn-browse-file" class="link-btn">browse</button></p>
+                <p id="selected-file-name" class="muted">No file selected</p>
+              </div>
+            </div>
+
+            <div class="upload-options" style="justify-content: flex-end;">
+              <button type="submit" id="btn-upload-excel" class="btn btn-primary">
+                Upload Full Workbook
+              </button>
+            </div>
+          </form>
+
+          <div id="upload-summary-box" class="summary-box hidden">
+            <h3>Full Workbook Import Summary</h3>
+            <div class="summary-chips">
+              <span class="chip">Billing Month: <strong id="sum-month">-</strong></span>
+              <span class="chip chip-green">Shops Upserted: <strong id="sum-shops">0</strong></span>
+              <span class="chip chip-amber">EB Records Upserted: <strong id="sum-eb">0</strong></span>
+              <span class="chip">Bills Upserted: <strong id="sum-bills">0</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PART 2: EXTRA SHOP DETAILS / MONTHLY SALES UPLOAD -->
+        <div class="card import-panel">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <div>
+              <h2>Merge Extra Shop / Sales Data (.xlsx)</h2>
+              <p class="muted">Merge missing profile fields (<strong>Email</strong>, <strong>Phone</strong>, <strong>GST</strong>) or <strong>Monthly Sales</strong>.</p>
+            </div>
+          </div>
+
+          <form id="extra-upload-form" class="upload-form">
+            <div id="extra-drop-zone" class="drop-zone">
+              <input type="file" id="extra-excel-file-input" accept=".xlsx" hidden />
+              <div class="drop-zone-content">
+                <div class="drop-icon">EXTRA</div>
+                <p class="drop-title">Drag &amp; drop your extra shop/sales <code>.xlsx</code> file here, or <button type="button" id="btn-browse-extra-file" class="link-btn">browse</button></p>
+                <p id="selected-extra-file-name" class="muted">No file selected</p>
+              </div>
+            </div>
+
+            <div class="upload-options" style="justify-content: flex-end;">
+              <button type="submit" id="btn-upload-extra-excel" class="btn btn-primary">
+                Upload &amp; Merge Extra Data
+              </button>
+            </div>
+          </form>
+
+          <div id="extra-upload-summary-box" class="summary-box hidden">
+            <h3>Extra Data Merge Summary</h3>
+            <div class="summary-chips" style="margin-bottom: 10px;">
+              <span class="chip">Detected Month(s): <strong id="extra-sum-month">-</strong></span>
+              <span class="chip chip-green">Shops Updated: <strong id="extra-sum-shops">0</strong></span>
+              <span class="chip chip-amber">Sales Bills Updated: <strong id="extra-sum-bills">0</strong></span>
+            </div>
+            <ul id="extra-updated-list" class="banner-list"></ul>
+            <div id="extra-unmatched-box" class="warning-banner hidden" style="margin-top: 10px; margin-bottom: 0;">
+              <strong>Unmatched Shops</strong>
+              <ul id="extra-unmatched-list" class="banner-list"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PERSISTENT UPLOAD HISTORY -->
+      <div class="card" style="margin-top: 18px;">
+        <details class="upload-history-details" style="margin-top: 0; padding-top: 0; border-top: none;" open>
+          <summary>
+            <span>Uploaded Files History</span>
+            <span class="chip">Total Files: <strong id="history-total-uploads">0</strong></span>
+          </summary>
+          <div class="table-wrap" style="margin-top: 12px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>File Name</th>
+                  <th>Billing Month</th>
+                  <th>Uploaded At</th>
+                  <th class="num">Shops</th>
+                  <th class="num">EB Readings</th>
+                  <th class="num">Bills</th>
+                </tr>
+              </thead>
+              <tbody id="upload-history-list">
+                <tr><td colspan="6" class="empty-cell">No Excel files uploaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+
+      <!-- OVERVIEW REPORTS: MONTHLY / YEARLY / RANGE -->
+      <div class="card" style="margin-top: 18px;">
+        <div class="card-header">
+          <div>
+            <h2>Billing &amp; Revenue Reports</h2>
+            <p class="muted">View aggregated totals and shop-wise breakdown by Monthly, Yearly, or Date Range.</p>
+          </div>
+        </div>
+
+        <form id="report-filter-form" class="report-filter-bar">
+          <label class="field">
+            <span>Report Mode</span>
+            <select id="report-mode-select">
+              <option value="monthly">Monthly Report</option>
+              <option value="yearly">Yearly Report</option>
+              <option value="range">Date Range Report</option>
+            </select>
+          </label>
+
+          <label class="field" id="report-month-wrap">
+            <span>Month (YYYY-MM)</span>
+            <input type="text" id="report-month-input" placeholder="2026-01" />
+          </label>
+
+          <label class="field hidden" id="report-year-wrap">
+            <span>Year (YYYY)</span>
+            <input type="text" id="report-year-input" placeholder="2026" />
+          </label>
+
+          <label class="field hidden" id="report-start-wrap">
+            <span>Start Month (YYYY-MM)</span>
+            <input type="text" id="report-start-month" placeholder="2026-01" />
+          </label>
+
+          <label class="field hidden" id="report-end-wrap">
+            <span>End Month (YYYY-MM)</span>
+            <input type="text" id="report-end-month" placeholder="2026-03" />
+          </label>
+
+          <button type="submit" id="btn-generate-report" class="btn btn-primary">
+            Generate Report
+          </button>
+        </form>
+
+        <div id="report-error-banner" class="alert-banner hidden" role="alert">
+          <strong id="report-error-text"></strong>
+        </div>
+
+        <div id="report-results-container" class="hidden" style="margin-top: 16px;">
+          <div class="report-kpi-grid">
+            <div class="eb-stat"><span>Period</span><strong id="rep-period">-</strong></div>
+            <div class="eb-stat"><span>Total Sales</span><strong id="rep-sales" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Total RS Fee</span><strong id="rep-rs" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Total GST (18%)</span><strong id="rep-gst" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Total Maintenance</span><strong id="rep-maint" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Total EB Charges</span><strong id="rep-eb" class="num">₹0.00</strong></div>
+            <div class="eb-stat eb-stat-accent"><span>Total Billed</span><strong id="rep-billed" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Total Paid</span><strong id="rep-paid" class="num">₹0.00</strong></div>
+            <div class="eb-stat"><span>Pending Balance</span><strong id="rep-balance" class="num">₹0.00</strong></div>
+          </div>
+
+          <div id="report-empty-card" class="empty-report-card hidden">
+            <strong>No data found for the selected period</strong>
+            <p class="muted">Try another month, year, or range, or generate/upload bills for that period.</p>
+          </div>
+
+          <div id="report-charts-grid" class="charts-grid hidden">
+            <div class="chart-card">
+              <div class="chart-card-header">
+                <h3>Revenue Component Breakdown</h3>
+                <span class="muted">RS Fee, GST (18%), Maintenance &amp; EB</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="overview-pie-canvas"></canvas>
+              </div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-header">
+                <h3 id="overview-bar-title">Collection Status</h3>
+                <span class="muted">Total Billed vs Paid vs Pending Balance</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="overview-bar-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div id="report-table-wrap" class="table-wrap hidden">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Shop Name</th>
+                  <th>Shop No</th>
+                  <th class="num">Sales (₹)</th>
+                  <th class="num">RS Fee (₹)</th>
+                  <th class="num">GST 18% (₹)</th>
+                  <th class="num">Maint. (₹)</th>
+                  <th class="num">EB Units</th>
+                  <th class="num">EB Charges (₹)</th>
+                  <th class="num col-total">Billed (₹)</th>
+                  <th class="num">Paid (₹)</th>
+                  <th class="num col-balance">Balance (₹)</th>
+                </tr>
+              </thead>
+              <tbody id="report-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SHOPS MASTER -->
+    <section id="tab-shops" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="title-with-badge">
+              <h2>Shops Master</h2>
+              <span class="active-month-badge">Month: <strong data-month-badge>-</strong></span>
+            </div>
+            <p class="muted">Click "View Details" on any shop card to inspect or edit full master details.</p>
+          </div>
+          <div class="toolbar">
+            <label class="select-all-toggle" for="select-all-shops">
+              <input type="checkbox" id="select-all-shops" />
+              <span id="select-all-label">Select All (0 / 0 selected)</span>
+            </label>
+            <button type="button" id="btn-delete-selected-shops" class="btn btn-danger btn-sm" disabled>Delete Selected (0)</button>
+            <select id="shop-status-filter" aria-label="Filter shops by status">
+              <option value="">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Vacated">Vacated</option>
+            </select>
+            <button type="button" id="btn-add-shop" class="btn btn-primary">+ Add Shop</button>
+          </div>
+        </div>
+
+        <div id="shops-card-grid" class="shops-card-grid">
+          <p class="muted">Loading shops...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: EB & SUB-METERS -->
+    <section id="tab-eb" class="tab-panel">
+      <div class="card" style="margin-bottom: 18px;">
+        <div class="card-header">
+          <div>
+            <div class="title-with-badge">
+              <h2>All Shops EB Overview</h2>
+              <span class="active-month-badge">Month: <strong data-month-badge>-</strong></span>
+            </div>
+            <p class="muted">Auto-carries forward previous month's closing readings (0 if no prior entry). Click a shop to edit meters below.</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Shop Name</th>
+                <th>Agreement Start</th>
+                <th>Meters</th>
+                <th class="num">Prev. Month Reading</th>
+                <th class="num">Curr. Month Reading</th>
+                <th class="num">Consumed Units</th>
+                <th class="num">Total EB Rent (₹)</th>
+                <th>State</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="eb-all-tbody">
+              <tr><td colspan="9" class="empty-cell">Loading EB summary...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="title-with-badge">
+              <h2>Meter Editor &amp; Live Deduction</h2>
+              <span class="active-month-badge">Month: <strong data-month-badge>-</strong></span>
+            </div>
+            <p class="muted">Consumed Units = Current Reading &minus; Previous Reading. Saving syncs EB Charges to Monthly Billing immediately.</p>
+          </div>
+          <div class="toolbar">
+            <select id="eb-shop-select" aria-label="Select shop for EB readings"></select>
+            <button type="button" id="btn-upsert-main-eb" class="btn btn-secondary">Set Main Meter Reading</button>
+            <button type="button" id="btn-add-submeter" class="btn btn-primary">+ Add Sub-meter</button>
+          </div>
+        </div>
+
+        <div class="eb-summary-strip">
+          <div class="eb-stat">
+            <span>Selected Shop</span>
+            <strong id="eb-selected-shop-label">-</strong>
+          </div>
+          <div class="eb-stat">
+            <span>EB Active From</span>
+            <strong id="eb-agreement-start-badge">-</strong>
+          </div>
+          <div class="eb-stat">
+            <span>Billing Month</span>
+            <strong id="eb-selected-month-label">-</strong>
+          </div>
+          <div class="eb-stat">
+            <span>Consumed Units</span>
+            <strong id="eb-total-units" class="num">0.00</strong>
+          </div>
+          <div class="eb-stat eb-stat-accent">
+            <span>Total EB Rent Amount (Synced to Bill)</span>
+            <strong id="eb-total-charges" class="num">₹0.00</strong>
+          </div>
+        </div>
+
+        <div id="eb-pre-agreement-banner" class="info-banner hidden">
+          <strong id="eb-pre-agreement-text"></strong>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Meter Name</th>
+                <th>Type</th>
+                <th class="num">Previous Month Reading</th>
+                <th class="num">Current Month Reading</th>
+                <th class="num">Consumed Units (Curr - Prev)</th>
+                <th class="num">Unit Rate (₹)</th>
+                <th class="num">Total EB Rent Amount (₹)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="eb-tbody">
+              <tr><td colspan="8" class="empty-cell">Select a shop to view EB readings.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MONTHLY BILLING & LEDGER -->
+    <section id="tab-billing" class="tab-panel">
+      <!-- VIEW 1: ALL-SHOPS BILLING CARD GRID -->
+      <div id="billing-grid-view" class="card">
+        <div class="card-header">
+          <div>
+            <div class="title-with-badge">
+              <h2>Monthly Billing &amp; Ledger</h2>
+              <span class="active-month-badge">Month: <strong data-month-badge>-</strong></span>
+            </div>
+            <p class="muted">
+              Select a shop card to open its full-page visual analytics dashboard and detailed ledger editor.
+            </p>
+          </div>
+          <div class="toolbar">
+            <select id="bill-shop-filter" aria-label="Filter bills by shop">
+              <option value="">All Shops</option>
+            </select>
+            <button type="button" id="btn-toggle-send-mail" class="btn btn-secondary">
+              Send Mail
+            </button>
+            <button type="button" id="btn-generate-bills" class="btn btn-primary">
+              Generate Bills for Month
+            </button>
+          </div>
+        </div>
+
+        <div id="send-mail-toolbar" class="send-mail-toolbar hidden">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <label class="select-all-toggle" for="select-all-mail-shops">
+              <input type="checkbox" id="select-all-mail-shops" />
+              <span id="select-all-mail-label">Select All (0 / 0)</span>
+            </label>
+            <span class="muted">Sender: <strong>dna.space.sm@gmail.com</strong></span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <select id="mailTemplateSelect" class="mail-template-select" aria-label="Select Email Template">
+              <option value="invoice">Invoice</option>
+              <option value="gst">GST</option>
+            </select>
+            <button type="button" id="btn-send-selected-mails" class="btn btn-primary btn-sm" disabled>
+              Send Selected Mails (0)
+            </button>
+            <button type="button" id="btn-cancel-send-mail" class="btn btn-secondary btn-sm">
+              Cancel
+            </button>
+          </div>
+        </div>
+
+        <div id="send-mail-result-banner" class="summary-box hidden" style="margin-bottom: 14px;"></div>
+
+        <div id="billing-cards-grid" class="billing-cards-grid">
+          <p class="muted">Loading monthly bills...</p>
+        </div>
+      </div>
+
+      <!-- VIEW 2: FULL-PAGE SHOP BILLING DASHBOARD -->
+      <div id="shop-billing-dashboard" class="hidden">
+        <div class="card sdb-header-card">
+          <div class="sdb-header-row">
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <button type="button" id="btn-back-to-billing-grid" class="btn btn-secondary">
+                &larr; Back to All Shops
+              </button>
+              <div>
+                <div class="title-with-badge">
+                  <h2 id="sdb-shop-title">Shop Billing Dashboard</h2>
+                  <span id="sdb-shop-numbers" class="shop-badge">-</span>
+                  <span class="active-month-badge">Month: <strong data-month-badge>-</strong></span>
+                </div>
+                <p class="muted" id="sdb-shop-subtitle">Visual revenue analytics, RS/Revenue-Share breakdown, and ledger controls</p>
+              </div>
+            </div>
+            <button type="button" id="btn-sdb-generate-single" class="btn btn-primary btn-sm hidden">
+              Generate Bill for This Month
+            </button>
+          </div>
+        </div>
+
+        <!-- FIRST HALF (TOP 50%): KPIs + 2 INTERACTIVE CHARTS -->
+        <div class="kpi-grid" style="margin-top: 16px;">
+          <article class="kpi-card">
+            <span class="kpi-label">Monthly Sales</span>
+            <strong class="kpi-value" id="sdb-kpi-sales">₹0.00</strong>
+            <span class="kpi-sub">Reported sales volume</span>
+          </article>
+          <article class="kpi-card kpi-amber">
+            <span class="kpi-label">Monthly Total Billed</span>
+            <strong class="kpi-value" id="sdb-kpi-billed">₹0.00</strong>
+            <span class="kpi-sub">RS + GST 18% + Cash + Maint. + EB</span>
+          </article>
+          <article class="kpi-card kpi-green">
+            <span class="kpi-label">Total Paid</span>
+            <strong class="kpi-value" id="sdb-kpi-paid">₹0.00</strong>
+            <span class="kpi-sub">EB Online + Acc &amp; Cash + GST</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Total Balance Due</span>
+            <strong class="kpi-value" id="sdb-kpi-balance">₹0.00</strong>
+            <span class="kpi-sub">Includes previous outstandings</span>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <div class="chart-card">
+            <div class="chart-card-header">
+              <h3>Active Month Bill Breakdown</h3>
+              <span class="muted">Charges &amp; Collection Progress</span>
+            </div>
+            <div class="chart-canvas-wrap">
+              <canvas id="shop-bill-pie-canvas"></canvas>
+            </div>
+            <div class="collection-progress-box">
+              <div class="collection-progress-labels">
+                <span>Collected: <strong id="sdb-progress-paid">₹0.00</strong></span>
+                <span>Remaining: <strong id="sdb-progress-rem">₹0.00</strong></span>
+              </div>
+              <div class="collection-progress-track">
+                <div id="sdb-progress-fill" class="collection-progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-card">
+            <div class="chart-card-header">
+              <h3>Multi-Month Performance Trend</h3>
+              <span class="muted">Monthly Sales vs RS Fee vs Total Billed</span>
+            </div>
+            <div class="chart-canvas-wrap">
+              <canvas id="shop-trend-bar-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECOND HALF (BOTTOM 50%): DETAILED BREAKDOWN EDITOR & MULTI-MONTH LEDGER -->
+        <div class="card" style="margin-top: 18px;">
+          <div class="card-header">
+            <div>
+              <div class="title-with-badge">
+                <h3>Active Month Detailed Ledger &amp; Inline Editor</h3>
+                <span id="sdb-rs-basis-badge" class="status-pill status-neutral">Fixed RS</span>
+              </div>
+              <p class="muted">Edit sales, RS fee, GST fee, maintenance, EB, or payments and save to refresh charts immediately.</p>
+            </div>
+            <div class="sdb-action-group">
+              <span id="sdb-history-step" class="status-pill status-neutral">Step 1 of 1</span>
+              <button type="button" id="btn-sdb-undo" class="btn btn-secondary btn-sm" disabled>&#x21B6; Undo</button>
+              <button type="button" id="btn-sdb-redo" class="btn btn-secondary btn-sm" disabled>&#x21B7; Redo</button>
+              <button type="button" id="btn-sdb-save-bill" class="btn btn-primary">Save Changes</button>
+            </div>
+          </div>
+
+          <div id="billing-validation-banner" class="alert-banner hidden" role="alert">
+            <strong id="billing-validation-text"></strong>
+          </div>
+
+          <div id="sdb-no-bill-card" class="empty-report-card hidden">
+            <strong>No bill generated for this shop in the selected month</strong>
+            <p class="muted">Click "Generate Bill for This Month" above to initialize this month's ledger.</p>
+          </div>
+
+          <div id="sdb-editor-grid" class="sdb-editor-grid">
+            <div class="sdb-section-box">
+              <h4>Charges &amp; RS / Revenue-Share</h4>
+              <div class="sdb-form-grid">
+                <label class="field">
+                  <span>Monthly Sales (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-sales" />
+                </label>
+                <div class="sdb-readonly-field">
+                  <span>Rev Share (<strong id="sdb-rev-pct-label">0%</strong>)</span>
+                  <strong id="sdb-f-rev-amt" class="num">₹0.00</strong>
+                </div>
+                <label class="field">
+                  <span>RS / Licensing Fee (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-rs" />
+                </label>
+                <label class="field">
+                  <span>GST Licensing Fee (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-gst" />
+                </label>
+                <div class="sdb-readonly-field">
+                  <span>GST (18%)</span>
+                  <strong id="sdb-f-gst18" class="num">₹0.00</strong>
+                </div>
+                <div class="sdb-readonly-field">
+                  <span>Cash Split (RS - GST)</span>
+                  <strong id="sdb-f-cash" class="num">₹0.00</strong>
+                </div>
+                <label class="field">
+                  <span>Maintenance (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-maint" placeholder="0" />
+                </label>
+                <label class="field">
+                  <span>EB Charges (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-eb" />
+                </label>
+                <div class="sdb-readonly-field sdb-highlight-total span-2">
+                  <span>Monthly Total (₹)</span>
+                  <strong id="sdb-f-monthly-total" class="num">₹0.00</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="sdb-section-box">
+              <h4>Payments &amp; Ledger Balance</h4>
+              <div class="sdb-form-grid">
+                <label class="field span-2">
+                  <span>Previous Outstandings (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-prev-out" />
+                </label>
+                <label class="field">
+                  <span>EB Paid Online (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-eb-paid" />
+                </label>
+                <label class="field">
+                  <span>Paid Acc &amp; Cash (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-acc-paid" />
+                </label>
+                <label class="field span-2">
+                  <span>Paid GST (₹)</span>
+                  <input type="number" step="0.01" min="0" id="sdb-f-gst-paid" />
+                </label>
+                <div class="sdb-readonly-field sdb-highlight-balance span-2">
+                  <span>Total Balance Due (₹)</span>
+                  <strong id="sdb-f-balance" class="num">₹0.00</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 18px;">
+          <div class="card-header">
+            <div>
+              <h3>Multi-Month Ledger History</h3>
+              <p class="muted">All recorded monthly bills for this shop. Click "Open Month" to switch active month.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th class="num">Sales (₹)</th>
+                  <th class="num">RS / Lic. Fee (₹)</th>
+                  <th class="num">GST 18% (₹)</th>
+                  <th class="num">Maint. (₹)</th>
+                  <th class="num">EB Charges (₹)</th>
+                  <th class="num col-total">Monthly Total (₹)</th>
+                  <th class="num">Prev. Outst. (₹)</th>
+                  <th class="num">Total Paid (₹)</th>
+                  <th class="num col-balance">Total Balance (₹)</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="shop-history-tbody">
+                <tr><td colspan="11" class="empty-cell">Loading shop history...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: VIEW / EDIT / ADD SHOP -->
+  <div id="shop-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
+    <div class="modal-backdrop" data-close-modal="shop-modal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="shop-modal-title">Shop Details</h3>
+        <button type="button" class="modal-close" data-close-modal="shop-modal">&times;</button>
+      </div>
+
+      <!-- Read-Only View Mode -->
+      <div id="shop-view-container" class="modal-body">
+        <div id="shop-view-grid" class="shop-detail-grid"></div>
+        <div class="modal-footer" style="padding: 14px 0 0; margin-top: 14px;">
+          <button type="button" id="btn-modal-delete-shop" class="btn btn-danger">Delete Shop</button>
+          <button type="button" class="btn btn-secondary" data-close-modal="shop-modal">Close</button>
+          <button type="button" id="btn-modal-edit-shop" class="btn btn-primary">Edit</button>
+        </div>
+      </div>
+
+      <!-- Editable / Create Form Mode -->
+      <form id="shop-form" class="modal-body form-grid hidden">
+        <input type="hidden" id="shop-form-id" />
+        <label class="field">
+          <span>SNo</span>
+          <input type="number" id="shop-sno" min="1" />
+        </label>
+        <label class="field">
+          <span>Shop Name *</span>
+          <input type="text" id="shop-name" required />
+        </label>
+        <label class="field">
+          <span>Shop Numbers * (e.g. Shop 1 or shop2'3)</span>
+          <input type="text" id="shop-numbers-raw" required />
+        </label>
+        <label class="field">
+          <span>Agreement Date</span>
+          <input type="date" id="shop-agreement-date" />
+        </label>
+        <label class="field">
+          <span>Owner Name</span>
+          <input type="text" id="shop-owner-name" />
+        </label>
+        <label class="field">
+          <span>Owner ID Proof</span>
+          <input type="text" id="shop-owner-id-proof" />
+        </label>
+        <label class="field span-2">
+          <span>Address</span>
+          <input type="text" id="shop-address" />
+        </label>
+        <label class="field">
+          <span>Contact Number</span>
+          <input type="text" id="shop-contact" />
+        </label>
+        <label class="field">
+          <span>Email ID</span>
+          <input type="email" id="shop-email" />
+        </label>
+        <label class="field">
+          <span>GST Number</span>
+          <input type="text" id="shop-gst-number" />
+        </label>
+        <label class="field">
+          <span>Shop Size</span>
+          <input type="text" id="shop-size" />
+        </label>
+        <label class="field span-2">
+          <span>Menu Highlights</span>
+          <input type="text" id="shop-menu-highlights" />
+        </label>
+        <label class="field">
+          <span>Advance Amount (₹)</span>
+          <input type="number" id="shop-advance" step="0.01" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Fixed RS / Licensing Fee (₹)</span>
+          <input type="number" id="shop-fixed-rs" step="0.01" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Revenue Share (%)</span>
+          <input type="number" id="shop-rev-share" step="0.01" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Default GST Licensing Fee (₹)</span>
+          <input type="number" id="shop-default-gst" step="0.01" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Default Maintenance (₹, blank triggers alert)</span>
+          <input type="number" id="shop-default-maint" step="0.01" min="0" placeholder="Leave blank if variable" />
+        </label>
+        <div class="modal-footer span-2">
+          <button type="button" id="btn-cancel-shop-edit" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD SUB-METER -->
+  <div id="submeter-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="submeter-modal-title">
+    <div class="modal-backdrop" data-close-modal="submeter-modal"></div>
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="submeter-modal-title">Add Dynamic Sub-meter</h3>
+        <button type="button" class="modal-close" data-close-modal="submeter-modal">&times;</button>
+      </div>
+      <form id="submeter-form" class="modal-body form-stack">
+        <label class="field">
+          <span>Meter Name *</span>
+          <input type="text" id="submeter-name" placeholder="e.g. Sub-meter 1" required />
+        </label>
+        <label class="field">
+          <span>Previous Reading</span>
+          <input type="number" id="submeter-prev" step="0.01" min="0" value="0" required />
+        </label>
+        <label class="field">
+          <span>Current Reading *</span>
+          <input type="number" id="submeter-curr" step="0.01" min="0" value="0" required />
+        </label>
+        <label class="field">
+          <span>Unit Rate (₹/unit)</span>
+          <input type="number" id="submeter-rate" step="0.01" min="0.01" value="14.5" required />
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="submeter-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Sub-meter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SET MAIN METER READING -->
+  <div id="main-eb-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="main-eb-modal-title">
+    <div class="modal-backdrop" data-close-modal="main-eb-modal"></div>
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="main-eb-modal-title">Set Main Meter Reading</h3>
+        <button type="button" class="modal-close" data-close-modal="main-eb-modal">&times;</button>
+      </div>
+      <form id="main-eb-form" class="modal-body form-stack">
+        <label class="field">
+          <span>Meter Name</span>
+          <input type="text" id="main-eb-name" value="Main Meter Reading - 1" required />
+        </label>
+        <label class="field">
+          <span>Previous Reading (leave blank to auto-carry from prior month)</span>
+          <input type="number" id="main-eb-prev" step="0.01" min="0" placeholder="Auto from prior month" />
+        </label>
+        <label class="field">
+          <span>Current Reading *</span>
+          <input type="number" id="main-eb-curr" step="0.01" min="0" value="0" required />
+        </label>
+        <label class="field">
+          <span>Unit Rate (₹/unit)</span>
+          <input type="number" id="main-eb-rate" step="0.01" min="0.01" value="14.5" required />
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="main-eb-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Readings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MAINTENANCE MISSING POPUP ALERT -->
+  <div id="maintenance-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="maintenance-modal-title">
+    <div class="modal-backdrop" data-close-modal="maintenance-modal"></div>
+    <div class="modal-card">
+      <div class="modal-header modal-header-danger">
+        <h3 id="maintenance-modal-title">Maintenance Amount Required</h3>
+        <button type="button" class="modal-close" data-close-modal="maintenance-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-bottom: 12px;">
+          The following bills are missing a maintenance amount. Enter the monthly maintenance below to update totals immediately:
+        </p>
+        <div id="maintenance-alert-rows" class="alert-modal-rows"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="maintenance-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRM SHOP DELETE -->
+  <div id="delete-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+    <div class="modal-backdrop" data-close-modal="delete-confirm-modal"></div>
+    <div class="modal-card modal-sm">
+      <div class="modal-header modal-header-danger">
+        <h3 id="delete-confirm-title">Confirm Deletion</h3>
+        <button type="button" class="modal-close" data-close-modal="delete-confirm-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="delete-confirm-message" style="line-height: 1.5; color: var(--text);">
+          Are you sure you want to delete? This will permanently remove the shop along with all its EB readings and Monthly Billing records.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-delete-confirm" class="btn btn-secondary" data-close-modal="delete-confirm-modal">Cancel</button>
+        <button type="button" id="btn-confirm-delete-action" class="btn btn-danger">Yes, Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRM SEND MAIL -->
+  <div id="send-mail-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="send-mail-confirm-title">
+    <div class="modal-backdrop" data-close-modal="send-mail-confirm-modal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="send-mail-confirm-title">Confirm Send Monthly Statements</h3>
+        <button type="button" class="modal-close" data-close-modal="send-mail-confirm-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="send-mail-confirm-message" style="font-weight: 600; margin-bottom: 10px;"></p>
+        <ul id="send-mail-recipient-list" class="banner-list" style="max-height: 220px; overflow-y: auto; margin-bottom: 10px;"></ul>
+        <div id="send-mail-missing-warning" class="warning-banner hidden" style="margin-bottom: 0;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="send-mail-confirm-modal">Cancel</button>
+        <button type="button" id="btn-confirm-send-mail-action" class="btn btn-primary">Confirm &amp; Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app/app.js?v=20261210stripe"></script>
+</body>
+</html>
