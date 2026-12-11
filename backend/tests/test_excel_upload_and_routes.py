@@ -1147,3 +1147,44 @@ def test_extra_excel_upload_detects_phone_gstin_and_custom_fields_by_content(
     assert shop2["custom_fields"] == {"FSSAI_Code": "FSSAI-202"}
 
 
+def test_extra_excel_three_column_email_merge_leaves_gst_none(api_client) -> None:
+    s1 = api_client.post(
+        "/api/v1/shops",
+        json={
+            "sno": 1,
+            "shop_name": "Oh my Cakes",
+            "shop_numbers_raw": "Shop 1",
+            "agreement_date": "2026-06-01",
+        },
+    ).json()
+    assert s1["gst_number"] is None
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Emails"
+    ws.append(["Shop Number", "Shop Name", "shop_mail"])
+    ws.append(["Shop 1", "Oh my Cakes", "cakes@example.com"])
+    stream = BytesIO()
+    wb.save(stream)
+    wb.close()
+
+    resp = api_client.post(
+        "/api/v1/upload/excel-extra",
+        files={
+            "file": (
+                "Shop_Emails_20.xlsx",
+                stream.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["shops_updated"] == 1
+
+    refreshed = api_client.get(f"/api/v1/shops/{s1['id']}").json()
+    assert refreshed["email_id"] == "cakes@example.com"
+    assert refreshed["gst_number"] is None
+    assert refreshed["contact_number"] is None
+    assert refreshed["last_updated_fields"] == ["email_id"]
+
+
