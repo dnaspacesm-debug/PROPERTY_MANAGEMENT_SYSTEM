@@ -1,6 +1,8 @@
 import logging
+import os
 from pathlib import Path
 import shutil
+import tempfile
 from typing import Optional
 import uuid
 
@@ -27,7 +29,21 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/upload", tags=["Excel Upload"])
 
-UPLOADS_DIR = BACKEND_DIR / "uploads"
+def _get_writable_uploads_dir() -> Path:
+    """Return a writable temporary directory for uploaded Excel files (using /tmp on Vercel)."""
+    if os.environ.get("VERCEL"):
+        tmp_dir = Path(tempfile.gettempdir()) / "pms_uploads"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        return tmp_dir
+
+    local_dir = BACKEND_DIR / "uploads"
+    try:
+        local_dir.mkdir(parents=True, exist_ok=True)
+        return local_dir
+    except OSError:
+        tmp_dir = Path(tempfile.gettempdir()) / "pms_uploads"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        return tmp_dir
 
 
 def _save_temp_xlsx(file: UploadFile) -> Path:
@@ -37,8 +53,8 @@ def _save_temp_xlsx(file: UploadFile) -> Path:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid file format. Please upload an .xlsx Excel file.",
         )
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    temp_path = UPLOADS_DIR / f"upload_{uuid.uuid4().hex}.xlsx"
+    uploads_dir = _get_writable_uploads_dir()
+    temp_path = uploads_dir / f"upload_{uuid.uuid4().hex}.xlsx"
     with temp_path.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
     return temp_path
