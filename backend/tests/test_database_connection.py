@@ -57,6 +57,8 @@ def test_connect_get_database_and_close() -> None:
             settings.MONGODB_URL,
             serverSelectionTimeoutMS=settings.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
             connectTimeoutMS=settings.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
+            maxPoolSize=10,
+            minPoolSize=1,
         )
         mock_mongo_client.admin.command.assert_called_once_with("ping")
 

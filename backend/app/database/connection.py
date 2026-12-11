@@ -50,6 +50,8 @@ def connect_to_mongo() -> MongoClient:
         client_kwargs: dict = {
             "serverSelectionTimeoutMS": timeout_ms,
             "connectTimeoutMS": timeout_ms,
+            "maxPoolSize": 10,
+            "minPoolSize": 1,
         }
         if settings.MONGODB_URL.startswith("mongodb+srv://"):
             client_kwargs["tlsCAFile"] = certifi.where()

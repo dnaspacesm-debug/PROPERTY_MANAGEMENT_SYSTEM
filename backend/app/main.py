@@ -4,6 +4,7 @@ import logging
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, Request, status
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -44,6 +45,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.exception_handler(ResourceNotFoundError)

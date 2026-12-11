@@ -712,7 +712,7 @@ def parse_and_import_excel(
 
     workbook: Optional[openpyxl.Workbook] = None
     try:
-        workbook = openpyxl.load_workbook(file_path, data_only=True)
+        workbook = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
     except Exception as exc:
         raise ExcelParsingError(f"Failed to read Excel file: {exc}") from exc
 
@@ -968,7 +968,7 @@ def parse_and_merge_extra_excel(
 
     workbook: Optional[openpyxl.Workbook] = None
     try:
-        workbook = openpyxl.load_workbook(file_path, data_only=True)
+        workbook = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
     except Exception as exc:
         raise ExcelParsingError(f"Failed to read Excel file: {exc}") from exc
 

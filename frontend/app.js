@@ -70,7 +70,22 @@
     setTimeout(() => toast.remove(), 3500);
   }
 
+  const apiCache = new Map();
+  const API_CACHE_TTL_MS = 15000;
+
   async function apiRequest(url, options = {}) {
+    const method = (options.method || "GET").toUpperCase();
+    const isGet = method === "GET";
+
+    if (!isGet) {
+      apiCache.clear();
+    } else if (apiCache.has(url)) {
+      const cached = apiCache.get(url);
+      if (Date.now() - cached.ts < API_CACHE_TTL_MS) {
+        return cached.data;
+      }
+    }
+
     const fetchOptions = { ...options };
     if (
       typeof fetchOptions.body === "string" &&
@@ -101,6 +116,9 @@
         detail = data;
       }
       throw new Error(detail);
+    }
+    if (isGet) {
+      apiCache.set(url, { data, ts: Date.now() });
     }
     return data;
   }
